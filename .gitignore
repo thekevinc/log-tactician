@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+bin/
+*.md
+!README.md
+
+# Environment variables
+.env
+
+# IDE and editor files
+.vscode/
+.idea/
