@@ -11,9 +11,12 @@
     "start": "ts-node src/cli/main.ts",
     "cli": "ts-node src/cli/main.ts",
     "scrape": "ts-node src/cli/main.ts scrape",
+    "fetch": "ts-node src/cli/main.ts fetch",
     "summarize": "ts-node src/cli/main.ts summarize",
-    "summarize:single": "ts-node src/cli/main.ts summarize --url",
-    "summarize:multiple": "ts-node src/cli/main.ts summarize --urls"
+    "format": "prettier --write \"src/**/*.{ts,js,json,md}\"",
+    "format:check": "prettier --check \"src/**/*.{ts,js,json,md}\"",
+    "lint": "eslint \"src/**/*.{ts,js}\" --fix",
+    "lint:check": "eslint \"src/**/*.{ts,js}\""
   },
   "engines": {
     "node": ">=18.0.0"
@@ -27,6 +30,10 @@
   },
   "devDependencies": {
     "@types/node": "^22.5.4",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.57.0",
+    "prettier": "^3.2.5",
     "ts-node": "^10.9.2",
     "typescript": "^5.5.4"
   }

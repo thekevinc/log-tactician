@@ -4,6 +4,7 @@ build/
 bin/
 *.md
 !README.md
+*.html
 
 # Environment variables
 .env
