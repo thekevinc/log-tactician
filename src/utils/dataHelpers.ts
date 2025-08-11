@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ReportScrapeResult } from '../types/report';
+import { logger } from './logger';
 
 /**
  * Creates a standardized aggregated data format for multiple reports
+ * called by scraper
  */
 export function createAggregatedData(reports: ReportScrapeResult[]) {
   return {
@@ -15,6 +17,7 @@ export function createAggregatedData(reports: ReportScrapeResult[]) {
 
 /**
  * Generates raw report aggregation combining metadata and report data sections
+ * called by summarizeReports in summaizer.ts
  */
 export function generateReportAggregation(reports: ReportScrapeResult[]) {
   const sections: string[] = [];
@@ -44,7 +47,7 @@ export function generateReportAggregation(reports: ReportScrapeResult[]) {
 export function writeAggregatedData(data: any, outputPath: string) {
   const json = JSON.stringify(data, null, 2);
   fs.writeFileSync(path.resolve(process.cwd(), outputPath), json, 'utf8');
-  console.log(`Wrote ${data.count} reports to ${outputPath}`);
+  logger.info(`Wrote ${data.count} reports to ${outputPath}`);
 }
 
 /**
@@ -53,7 +56,7 @@ export function writeAggregatedData(data: any, outputPath: string) {
 export function writeJsonToFile(data: any, outputPath: string, description?: string) {
   const json = JSON.stringify(data, null, 2);
   fs.writeFileSync(path.resolve(process.cwd(), outputPath), json, 'utf8');
-  console.log(`Wrote ${description || 'data'} to ${outputPath}`);
+  logger.info(`Wrote ${description || 'data'} to ${outputPath}`);
 }
 
 /**
@@ -61,5 +64,5 @@ export function writeJsonToFile(data: any, outputPath: string, description?: str
  */
 export function writeSummaryToFile(content: string, outputPath: string) {
   fs.writeFileSync(path.resolve(process.cwd(), outputPath), content, 'utf8');
-  console.log(`Wrote summary to ${outputPath}`);
+  logger.info(`Wrote summary to ${outputPath}`);
 }

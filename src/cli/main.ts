@@ -2,15 +2,17 @@ import { Command } from 'commander';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 import * as path from 'path';
-import { summarizeReports } from '../analysis/summarizer';
+import { summarizeReports, summarizeReportsIteratively } from '../analysis/summarizer';
 import { fetchReport } from '../fetcher/dpsReportFetcher';
 import { scrapeReport } from '../scraper/dpsReportScraper';
 import { ReportScrapeResult } from '../types/report';
 import {
   createAggregatedData,
+  generateReportAggregation,
   writeAggregatedData,
   writeSummaryToFile,
 } from '../utils/dataHelpers';
+import { logger } from '../utils/logger';
 
 dotenv.config();
 
@@ -18,7 +20,15 @@ const program = new Command();
 program
   .name('log-tactician')
   .description('Scrape and summarize Guild Wars 2 dps.report logs via OpenRouter')
-  .version('0.1.0');
+  .version('0.1.0')
+  .option('--debug', 'Enable debug logging');
+
+// Enable debug logging if --debug flag is used
+program.hook('preAction', thisCommand => {
+  if (thisCommand.opts().debug) {
+    logger.enableDebug();
+  }
+});
 
 program
   .command('scrape')
@@ -39,24 +49,26 @@ program
       );
 
     if (urls.length === 0) {
-      console.error('No URLs provided. Use --url or --urls');
+      logger.error('No URLs provided. Use --url or --urls');
       process.exit(1);
     }
 
     const reports: ReportScrapeResult[] = [];
     for (const url of urls) {
       if (opts.api) {
-        console.error(`Fetching (API mode): ${url}`);
+        logger.info(`Fetching (API mode): ${url}`);
         const r = await fetchReport(url);
         reports.push(r);
       } else {
-        console.error(`Scraping: ${url}`);
+        logger.info(`Scraping: ${url}`);
         const r = await scrapeReport(url, { headless: true });
         reports.push(r);
       }
     }
 
-    const aggregatedData = createAggregatedData(reports);
+    // const aggregatedData = createAggregatedData(reports);
+    // testing what the summarizer is doing
+    const aggregatedData = generateReportAggregation(reports);
     writeAggregatedData(aggregatedData, opts.out);
   });
 
@@ -78,13 +90,13 @@ program
       );
 
     if (urls.length === 0) {
-      console.error('No URLs provided. Use --url or --urls');
+      logger.error('No URLs provided. Use --url or --urls');
       process.exit(1);
     }
 
     const reports: ReportScrapeResult[] = [];
     for (const url of urls) {
-      console.error(`Fetching: ${url}`);
+      logger.info(`Fetching: ${url}`);
       const r = await fetchReport(url);
       reports.push(r);
     }
@@ -102,9 +114,10 @@ program
   .option('--model <model>', 'OpenRouter model to use')
   .option('--format <fmt>', 'Output format: markdown|discord|json', 'markdown')
   .option('--out <file>', 'Write summary to file instead of stdout')
+  .option('--api', 'Use dps.report JSON API instead of web scraping (Not yet implemented)')
   .option(
-    '--api',
-    'Use JSON API instead of web scraping (UNSTABLE - may have incorrect calculations)'
+    '--legacy',
+    'Use legacy non-iterative processing (processes all reports together, may hit token limits)'
   )
   .action(async opts => {
     let reports: ReportScrapeResult[] = [];
@@ -113,29 +126,29 @@ program
       // Load from local file
       const filePath = path.resolve(process.cwd(), opts.local);
       if (!fs.existsSync(filePath)) {
-        console.error(`File not found: ${opts.local}`);
+        logger.error(`File not found: ${opts.local}`);
         process.exit(1);
       }
 
-      const jsonData = fs.readFileSync(filePath, 'utf8');
+      const fileData = fs.readFileSync(filePath, 'utf8');
       let data: any;
       try {
-        data = JSON.parse(jsonData);
+        data = JSON.parse(fileData);
       } catch (error) {
-        console.error(`Invalid JSON in file: ${opts.local}`);
+        logger.error(`Invalid JSON in file: ${opts.local}`);
         process.exit(1);
       }
 
       // Handle both single report and aggregated data formats
       if (data.reports && Array.isArray(data.reports)) {
         reports = data.reports;
-        console.error(`Loaded ${reports.length} reports from aggregated data`);
+        logger.info(`Loaded ${reports.length} reports from aggregated data`);
       } else if (Array.isArray(data)) {
         reports = data;
-        console.error(`Loaded ${reports.length} reports from array`);
+        logger.info(`Loaded ${reports.length} reports from array`);
       } else {
         reports = [data];
-        console.error(`Loaded 1 report from single report data`);
+        logger.info(`Loaded 1 report from single report data`);
       }
     } else {
       // Scrape/fetch from URLs
@@ -150,17 +163,17 @@ program
         );
 
       if (urls.length === 0) {
-        console.error('No URLs provided. Use --url, --urls, or --local');
+        logger.error('No URLs provided. Use --url, --urls, or --local');
         process.exit(1);
       }
 
       for (const url of urls) {
         if (opts.api) {
-          console.error(`Fetching (API mode): ${url}`);
+          logger.info(`Fetching (API mode): ${url}`);
           const r = await fetchReport(url);
           reports.push(r);
         } else {
-          console.error(`Scraping: ${url}`);
+          logger.info(`Scraping: ${url}`);
           const r = await scrapeReport(url, { headless: true });
           reports.push(r);
         }
@@ -169,15 +182,22 @@ program
 
     if (opts.model) process.env.OPENROUTER_MODEL = opts.model;
 
-    const summary = await summarizeReports(reports, {
-      format: opts.format,
-      dataSource: opts.api ? 'api' : 'scraped',
-    });
+    // Choose summarization method based on --legacy flag
+    // Default to iterative processing (better for token limits and accuracy)
+    const summary = opts.legacy
+      ? await summarizeReports(reports, {
+          format: opts.format,
+          dataSource: opts.api ? 'api' : 'scraped',
+        })
+      : await summarizeReportsIteratively(reports, {
+          format: opts.format,
+          dataSource: opts.api ? 'api' : 'scraped',
+        });
 
     if (opts.out) {
       writeSummaryToFile(summary.content, opts.out);
     } else {
-      console.log(summary.content);
+      logger.info(summary.content);
     }
   });
 

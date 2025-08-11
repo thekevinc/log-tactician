@@ -1,5 +1,6 @@
 import puppeteer, { Browser, Page } from 'puppeteer';
 import { ReportMeta, ReportScrapeResult, TabSnapshot } from '../types/report';
+import { logger } from '../utils/logger';
 
 export type ScrapeOptions = {
   headless?: boolean;
@@ -128,7 +129,7 @@ async function snapshotCurrentTab(page: Page, name: string): Promise<TabSnapshot
 
     // Fallback to main content if specific element not found
     if (!element) {
-      console.error(`Could not find element for ${tabName}, snapshotting full page`);
+      logger.error(`Could not find element for ${tabName}, snapshotting full page`);
       element = document.querySelector('main') || document.body;
       usedSelector = 'main-fallback';
     }
@@ -141,7 +142,7 @@ async function snapshotCurrentTab(page: Page, name: string): Promise<TabSnapshot
     };
   }, name);
 
-  console.info(`Tab "${name}" snapshot using selector: ${selectorUsed}`);
+  logger.debug(`Tab "${name}" snapshot using selector: ${selectorUsed}`);
 
   return { name, html };
 }
@@ -203,7 +204,8 @@ export async function scrapeReport(
       const snap = await snapshotCurrentTab(page, name);
       snapshots.push(snap);
     }
-
+    logger.info(`Finished scraping report ${url}`);
+    logger.debug(JSON.stringify(snapshots));
     return { meta, tabs: snapshots };
   } finally {
     await browser.close();

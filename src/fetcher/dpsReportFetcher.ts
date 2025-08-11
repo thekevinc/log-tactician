@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { ReportMeta, ReportScrapeResult, TabSnapshot } from '../types/report';
+import { logger } from '../utils/logger';
 
 /**
  * UNSTABLE: This module fetches data from dps.report's JSON API endpoint.
@@ -25,7 +26,7 @@ export async function fetchReport(
   const permalink = url.replace('https://dps.report/', '');
   const apiUrl = `https://dps.report/getJson?permalink=https://dps.report/${permalink}`;
 
-  console.error(`Fetching JSON from: ${apiUrl}`);
+  logger.error(`Fetching JSON from: ${apiUrl}`);
 
   try {
     const response = await axios.get(apiUrl, {

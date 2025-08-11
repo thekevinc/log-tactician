@@ -1,6 +1,7 @@
 import { chatComplete } from '../llm/openRouterClient';
 import { ReportScrapeResult, SummaryOptions, SummaryResult } from '../types/report';
 import { generateReportAggregation } from '../utils/dataHelpers';
+import { logger } from '../utils/logger';
 
 /**
  * Summarizes dps.report logs using an LLM via OpenRouter.
@@ -15,7 +16,7 @@ import { generateReportAggregation } from '../utils/dataHelpers';
  */
 
 export async function summarizeReports(
-  reports: ReportScrapeResult[],
+  reports: ReportScrapeResult[], // TODO we should make sure the local flow is passing the correct data format
   options: SummaryOptions = {}
 ): Promise<SummaryResult> {
   try {
@@ -26,7 +27,14 @@ export async function summarizeReports(
 
     const audience = options.audience || 'player';
     const format = options.format || 'markdown';
-    const dataSource = options.dataSource || 'scraped'; // Default to scraped for backward compatibility
+    const dataSource = options.dataSource || 'scraped';
+
+    // Only support scraped data source for now
+    if (dataSource !== 'scraped') {
+      throw new Error(
+        `Data source '${dataSource}' is not supported. Only 'scraped' is currently supported.`
+      );
+    }
 
     let formatNote = '';
     if (format === 'discord') {
@@ -34,38 +42,20 @@ export async function summarizeReports(
         ' Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
     }
 
-    const apiSystemPrompt = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Summarize dps.report reports clearly and concisely for a ${audience}. Highlight encounter context,
-     key performance metrics, notable players/builds, and actionable recommendations. Prefer concise bullet points for each fight report.
-     Respond in character as if you were a medieval tactician in the Guild Wars universe, with a bit of a dry sense of humor.
-
-     IMPORTANT: Create a section for each fight report provided, and provide a brief break down of each specific fight
-     Always include the number of allied players and enemy players in each fight, as well as the number of kills and downs from each side, and the fight's duration.
-
-     The data provided is from the structured JSON API and includes:
-     - Damage Stats: Target DPS and damage totals
-     - Support Stats: Individual player DPS, boon strips, condition cleanses, average boons, downs, and kills
-     - Offensive Stats: Team performance summary with our kills/downs vs enemy kills/downs
-
-     IMPORTANT: In your output, always include clickable markdown links to the original wvw.report URLs when referencing specific reports. Format as [Report ${reports.length > 1 ? '#' : ''}](URL).
-     IMPORTANT: Metadata information (time start/end, duration) will be provided at the top of the report - you can reference this when discussing timing and duration.
-     ${formatNote}`;
-
-    // TODO add boons analysis
-    const scrapeSystemPrompt = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Summarize dps.report reports clearly and concisely for a ${audience}. Highlight,
+    const systemPrompt = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Summarize dps.report reports clearly and concisely for a ${audience}. Highlight,
      key performance metrics specified by the user, notable players & classes, and actionable recommendations. Prefer concise bullet points for each fight report.
      Respond in character as if you were a medieval tactician in the Guild Wars universe, with a bit of a dry sense of humor while providing constructive criticism.
 
      IMPORTANT: Create a section for each fight report URL provided, and provide a brief break down of each specific fight
 
-     Always include the number of allied players and enemy players (if available) in each fight, as well as the number of kills and downs from each side, and the fight's duration.
+     Always include the number of allied players and enemy players (if available) in this fight, as well as the number of kills and downs from each side, and the fight's duration.
 
      To compute the total allied downs and kills: read the "Number of times downed target" and "Number of times killed target" values from the "Total" row in the Offensive Stats table.
      To compute the total enemy downs and kills: read the "Times downed" and "Times died" values from the "Total" row in the Defensive Stats table.
      To compute damage: Examine Target Damage in the Damage Stats table.
      To compute boon strips: Examine Boon Strips in the Support Stats table.
      To compute condition cleanses: Examine Condition cleanse on squad mates in the Support Stats table.
-     To compute the number of enemies: Count the number of targets from the "Targets Summary" table. Sometimes this data point will be missing, just note that the count is missing if so.
-
+     To compute the number of enemies: Count the number of targets from the "Targets Summary" table. Sometimes Targets Summary will be missing, just note that the count is missing if so.
 
      IMPORTANT: In your output, always include clickable markdown links to the original wvw.report URLs when referencing specific reports. Format as [Report ${reports.length > 1 ? '#' : ''}](URL).
      ${formatNote}`;
@@ -75,13 +65,14 @@ export async function summarizeReports(
     const userPrompt = `Summarize the following ${reports.length} fight report(s). Focus on Damage, Boon Strips, and Condition Cleanses. Provide a brief analysis across all reports at the bottom.
     \n${rawReportAggregation}`;
 
-    // Use the appropriate system prompt based on data source
-    const systemPrompt = dataSource === 'api' ? apiSystemPrompt : scrapeSystemPrompt;
-
-    const { content, model: usedModel } = await chatComplete([
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
-    ]);
+    const { content, model: usedModel } = await chatComplete(
+      [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      {},
+      10000 // maxTokens
+    );
 
     return {
       model: usedModel,
@@ -94,6 +85,126 @@ export async function summarizeReports(
       throw new Error(`Failed to summarize reports: ${error.message}`);
     } else {
       throw new Error(`Failed to summarize reports: ${String(error)}`);
+    }
+  }
+}
+
+/**
+ * Summarizes dps.report logs iteratively by processing each report individually.
+ * This approach helps avoid token limit issues with large numbers of reports.
+ *
+ * @param reports Array of report data to summarize
+ * @param options Configuration options including format, audience, and data source
+ * @returns Promise resolving to the summary result
+ */
+export async function summarizeReportsIteratively(
+  reports: ReportScrapeResult[],
+  options: SummaryOptions = {}
+): Promise<SummaryResult> {
+  try {
+    const model = process.env.OPENROUTER_MODEL;
+    if (!model) {
+      throw new Error('Missing OPENROUTER_MODEL in environment');
+    }
+
+    const audience = options.audience || 'player';
+    const systemPersonality = `a medieval tactician in the Guild Wars universe, with a bit of a dry sense of humor`;
+    const format = options.format || 'markdown';
+    const dataSource = options.dataSource || 'scraped';
+
+    // Only support scraped data source for now
+    if (dataSource !== 'scraped') {
+      throw new Error(
+        `Data source '${dataSource}' is not supported. Only 'scraped' is currently supported.`
+      );
+    }
+
+    let formatNote = '';
+    if (format === 'discord') {
+      formatNote =
+        ' Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
+    }
+
+    const systemPrompt = (
+      reportIndex: number
+    ) => `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Provide a detailed breakdown of this single dps.report report for a ${audience}.
+      Highlight key performance metrics specified by the user & notable players & classes/builds. Prefer bullet points. Respond in character as if you were ${systemPersonality}.
+      In the header of the response, include the following: 1. markdown link to the original report URL. Format as [Fight #${reportIndex + 1}](URL).  Also give a short desciriptive title for each fight.  This should be the largest heading in the response.
+      2. the number of allied players and enemy players (if available) in this fight, 3. the number of kills and downs from each side 4. the fight's duration 5. the amount of total damage, strips, and cleanses.
+
+      To compute the total allied downs and kills: read the "Number of times downed target" and "Number of times killed target" values from the "Total" row in the Offensive Stats table.
+      To compute the total enemy downs and kills: read the "Times downed" and "Times died" values from the "Total" row in the Defensive Stats table.
+      To compute damage: Examine Target Damage in the Damage Stats table.  "Target Damage" is more important than "All Damage".
+      To compute boon strips: Examine Boon Strips in the Support Stats table.
+      To compute condition cleanses: Examine Condition cleanse on squad mates in the Support Stats table.
+      To compute the number of enemies: Count the number of targets from the "Targets Summary" table. Sometimes Targets Summary will be missing, just note that the count is missing if so.
+
+     ${formatNote}`;
+
+    // Process each report individually
+    const individualSummaries: string[] = [];
+
+    for (let reportIdx = 0; reportIdx < reports.length; reportIdx++) {
+      const report = reports[reportIdx];
+      const reportUrl = report.meta?.url || `Report ${reportIdx + 1}`;
+      logger.info(`Requesting report analysis ${reportIdx + 1}/${reports.length}: ${reportUrl}`);
+
+      const individualReportData = generateReportAggregation([report]);
+      const userPrompt = `Analyze this fight report. Focus on Damage (including downs and kills), Boon Strips, and Condition Cleanses.\n\n${individualReportData}`;
+
+      const { content } = await chatComplete([
+        { role: 'system', content: systemPrompt(reportIdx) },
+        { role: 'user', content: userPrompt },
+      ]);
+      logger.info(`Received report analysis ${reportIdx + 1}/${reports.length}: ${reportUrl}`);
+      logger.debug(JSON.stringify(content));
+      if (content === '') {
+        // TODO add retry logic for empty responses
+        logger.error(`Empty report analysis for ${reportUrl}`);
+        individualSummaries.push(
+          `Received empty report analysis for report ${reportIdx + 1}: ${reportUrl}`
+        );
+        continue;
+      }
+
+      individualSummaries.push(content);
+    }
+
+    // Combine individual summaries into a final analysis
+    const combinedContent = individualSummaries.join('\n\n---\n\n');
+
+    // Optionally add a final summary if there are multiple reports
+    let finalContent = combinedContent;
+    const summarySystemPrompt = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Review the following ${reports.length} individual fight reports and provide
+       an overall analytical summary highlighting trends, patterns, and recommendations across all fights. Include some actionable recommendations. Keep this analysis concise and focused on the most important insights.
+       When referencing a specific fight, use the markdown link to the original report URL, Format as [Report](URL). ${combinedContent}`;
+
+    const summaryUserPrompt = `Analyze these fight report summaries:\n\n${combinedContent}`;
+
+    try {
+      const { content: summaryAnalysis } = await chatComplete([
+        { role: 'system', content: summarySystemPrompt },
+        { role: 'user', content: summaryUserPrompt },
+      ]);
+
+      finalContent = `## Overall Analysis\n\n${summaryAnalysis}\n\n${combinedContent}`;
+    } catch (err) {
+      logger.error(
+        'Warning: Failed to generate overall analysis, proceeding with individual summaries only'
+      );
+      // Continue with just the individual summaries if the overall analysis fails
+    }
+
+    return {
+      model: model,
+      outputFormat: format,
+      content: finalContent,
+    };
+  } catch (error) {
+    if (error instanceof Error) {
+      throw new Error(`Failed to summarize reports iteratively: ${error.message}`);
+    } else {
+      throw new Error(`Failed to summarize reports iteratively: ${String(error)}`);
     }
   }
 }
