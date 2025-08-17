@@ -87,11 +87,16 @@ export async function chatComplete(
         {
           model,
           messages,
-          temperature: 0.3,
+          temperature: 0.4, // TODO keep fine tuning this with the system personality
           max_tokens: maxTokens,
+          n: 1,
         },
-        { headers }
+        {
+          headers,
+          timeout: 180000,
+        }
       );
+      logger.debug('OpenRouter response:', JSON.stringify(response.data, null, 2));
 
       const choice = response.data?.choices?.[0];
       const content: string | null = choice?.message?.content ?? null;
@@ -102,14 +107,14 @@ export async function chatComplete(
         if (attempt < MAX_RETRIES) {
           const delay = calculateDelay(attempt);
           logger.info(
-            `OpenRouter request returned empty response (attempt ${attempt}/${MAX_RETRIES}). Retrying in ${Math.round(delay)}ms...`
+            `OpenRouter request returned empty response (attempt ${attempt}/${MAX_RETRIES}). Status: ${response.status} (${response.statusText}).
+              Retrying in ${Math.round(delay)}ms...`
           );
-
-          // Wait before retrying
           await sleep(delay);
           continue;
         } else {
-          throw new Error('OpenRouter API returned empty response after all retry attempts');
+          logger.error('OpenRouter API returned empty response after all retry attempts');
+          return { content: '', model: usedModel };
         }
       }
 

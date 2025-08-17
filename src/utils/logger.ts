@@ -47,6 +47,13 @@ class Logger {
   error(...args: any[]): void {
     console.error(...args);
   }
+
+  /**
+   * Log warning message (always shown)
+   */
+  warn(...args: any[]): void {
+    console.warn(...args);
+  }
 }
 
 // Export a singleton instance
@@ -55,6 +62,7 @@ export const logger = new Logger();
 // Export convenience functions for backward compatibility
 export const debug = (...args: any[]) => logger.debug(...args);
 export const info = (...args: any[]) => logger.info(...args);
+export const warn = (...args: any[]) => logger.warn(...args);
 export const error = (...args: any[]) => logger.error(...args);
 export const isDebugEnabled = () => logger.isDebugEnabled();
 export const enableDebug = () => logger.enableDebug();

@@ -16,13 +16,13 @@ export type ReportScrapeResult = {
 };
 
 export type SummaryOptions = {
-  format?: 'markdown' | 'discord' | 'json';
+  format?: 'markdown' | 'discord' | 'json' | 'pdf';
   audience?: 'player' | 'commander' | 'developer';
   dataSource?: 'scraped' | 'api';
 };
 
 export type SummaryResult = {
   model: string;
-  outputFormat: 'markdown' | 'discord' | 'json';
+  outputFormat: 'markdown' | 'discord' | 'json' | 'pdf';
   content: string;
 };

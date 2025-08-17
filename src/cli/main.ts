@@ -110,16 +110,21 @@ program
   .description('Scrape and summarize dps.report URL(s)')
   .option('--url <url>', 'Single dps.report URL')
   .option('--urls <urls>', 'Comma-separated list of URLs')
-  .option('--local <file>', 'Path to local JSON file with scraped data')
+  .option('--local <file>', 'Path to local JSON file with scraped data (maybe unstable)')
   .option('--model <model>', 'OpenRouter model to use')
-  .option('--format <fmt>', 'Output format: markdown|discord|json', 'markdown')
-  .option('--out <file>', 'Write summary to file instead of stdout')
+  .option('--format <fmt>', 'Output format: markdown|discord|json|pdf', 'markdown')
+  .option('--out <file>', 'Write summary to file instead of stdout (required for PDF format)')
   .option('--api', 'Use dps.report JSON API instead of web scraping (Not yet implemented)')
   .option(
     '--legacy',
-    'Use legacy non-iterative processing (processes all reports together, may hit token limits)'
+    'Use legacy non-iterative processing (processes all reports together, unstable)'
   )
   .action(async opts => {
+    if (opts.format === 'pdf' && !opts.out) {
+      logger.error('PDF format requires an output file. Use --out <file>');
+      process.exit(1);
+    }
+
     let reports: ReportScrapeResult[] = [];
 
     if (opts.local) {
@@ -195,7 +200,8 @@ program
         });
 
     if (opts.out) {
-      writeSummaryToFile(summary.content, opts.out);
+      // Pass the format to writeSummaryToFile to handle PDF conversion
+      await writeSummaryToFile(summary.content, opts.out, opts.format);
     } else {
       logger.info(summary.content);
     }

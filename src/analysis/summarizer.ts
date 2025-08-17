@@ -29,6 +29,9 @@ export async function summarizeReports(
     const format = options.format || 'markdown';
     const dataSource = options.dataSource || 'scraped';
 
+    // For PDF format, we always want markdown content from the LLM
+    const llmFormat = format === 'pdf' ? 'markdown' : format;
+
     // Only support scraped data source for now
     if (dataSource !== 'scraped') {
       throw new Error(
@@ -37,11 +40,12 @@ export async function summarizeReports(
     }
 
     let formatNote = '';
-    if (format === 'discord') {
+    if (llmFormat === 'discord') {
       formatNote =
-        ' Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
+        'Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
     }
 
+    // TODO refactor systemPrompt to share with summarizeReportsIteratively
     const systemPrompt = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Summarize dps.report reports clearly and concisely for a ${audience}. Highlight,
      key performance metrics specified by the user, notable players & classes, and actionable recommendations. Prefer concise bullet points for each fight report.
      Respond in character as if you were a medieval tactician in the Guild Wars universe, with a bit of a dry sense of humor while providing constructive criticism.
@@ -108,9 +112,13 @@ export async function summarizeReportsIteratively(
     }
 
     const audience = options.audience || 'player';
-    const systemPersonality = `a medieval tactician in the Guild Wars universe, with a bit of a dry sense of humor`;
+    const systemPersonality = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Respond in character as if you were a medieval tactician in the Guild Wars universe, cheeky with a dry sense of humor.`;
+
     const format = options.format || 'markdown';
     const dataSource = options.dataSource || 'scraped';
+
+    // For PDF format, we always want markdown content from the LLM
+    const llmFormat = format === 'pdf' ? 'markdown' : format;
 
     // Only support scraped data source for now
     if (dataSource !== 'scraped') {
@@ -120,21 +128,21 @@ export async function summarizeReportsIteratively(
     }
 
     let formatNote = '';
-    if (format === 'discord') {
+    if (llmFormat === 'discord') {
       formatNote =
         ' Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
     }
 
-    const systemPrompt = (
-      reportIndex: number
-    ) => `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Provide a detailed breakdown of this single dps.report report for a ${audience}.
-      Highlight key performance metrics specified by the user & notable players & classes/builds. Prefer bullet points. Respond in character as if you were ${systemPersonality}.
+    const systemPrompt = (reportIndex: number) =>
+      `${systemPersonality}
+      Provide a detailed breakdown of this single dps.report report for a ${audience}. Highlight key performance metrics specified by the user & notable players & classes/builds. Prefer bullet points.
       In the header of the response, include the following: 1. markdown link to the original report URL. Format as [Fight #${reportIndex + 1}](URL).  Also give a short desciriptive title for each fight.  This should be the largest heading in the response.
-      2. the number of allied players and enemy players (if available) in this fight, 3. the number of kills and downs from each side 4. the fight's duration 5. the amount of total damage, strips, and cleanses.
-
-      To compute the total allied downs and kills: read the "Number of times downed target" and "Number of times killed target" values from the "Total" row in the Offensive Stats table.
-      To compute the total enemy downs and kills: read the "Times downed" and "Times died" values from the "Total" row in the Defensive Stats table.
-      To compute damage: Examine Target Damage in the Damage Stats table.  "Target Damage" is more important than "All Damage".
+      2. the number of allied players and enemy players (if available) in this fight, 3. the total kills and downs by allies 4. the total kills and downs by enemies 5. the fight's duration 6. the amount of total damage, strips, and cleanses.
+      To compute the total kills by allies: use the "Number of times killed target" values from the "Total" row in the Offensive Stats table.
+      To compute the total downs by allies: use the "Number of times downed target" value from the "Total" row in the Offensive Stats table.
+      To compute the total kills by enemies: use the "Times died" value from the "Total" row in the Defensive Stats table.
+      To compute the total downs by enemies: use the "Times downed" value from the "Total" row in the Defensive Stats table.
+      To compute damage: Examine Target Damage in the Damage Stats table.  "Target Damage" is more important than "All Damage".  Crit rate is not very important.
       To compute boon strips: Examine Boon Strips in the Support Stats table.
       To compute condition cleanses: Examine Condition cleanse on squad mates in the Support Stats table.
       To compute the number of enemies: Count the number of targets from the "Targets Summary" table. Sometimes Targets Summary will be missing, just note that the count is missing if so.
@@ -159,7 +167,6 @@ export async function summarizeReportsIteratively(
       logger.info(`Received report analysis ${reportIdx + 1}/${reports.length}: ${reportUrl}`);
       logger.debug(JSON.stringify(content));
       if (content === '') {
-        // TODO add retry logic for empty responses
         logger.error(`Empty report analysis for ${reportUrl}`);
         individualSummaries.push(
           `Received empty report analysis for report ${reportIdx + 1}: ${reportUrl}`
@@ -175,9 +182,11 @@ export async function summarizeReportsIteratively(
 
     // Optionally add a final summary if there are multiple reports
     let finalContent = combinedContent;
-    const summarySystemPrompt = `You are Log Tactician, an expert Guild Wars 2 World versus World (WvW) log analyst. Review the following ${reports.length} individual fight reports and provide
-       an overall analytical summary highlighting trends, patterns, and recommendations across all fights. Include some actionable recommendations. Keep this analysis concise and focused on the most important insights.
-       When referencing a specific fight, use the markdown link to the original report URL, Format as [Report](URL). ${combinedContent}`;
+
+    const summarySystemPrompt = `${systemPersonality}
+       Review the following ${reports.length} individual fight reports and provide an overall analytical summary highlighting trends, patterns, and recommendations across all fights.
+       Include some actionable recommendations. Keep this analysis concise and focused on the most important insights. When referencing a specific fight, use the markdown link to
+       the original report URL, Format as [Report](URL). ${combinedContent}`;
 
     const summaryUserPrompt = `Analyze these fight report summaries:\n\n${combinedContent}`;
 

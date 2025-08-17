@@ -3,6 +3,7 @@ dist/
 build/
 bin/
 *.md
+*.pdf
 !README.md
 *.html
 
