@@ -133,11 +133,18 @@ export async function summarizeReportsIteratively(
         ' Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
     }
 
+    // TODO include if fight was a victory or defeat, depending on the kill count.
     const systemPrompt = (reportIndex: number) =>
       `${systemPersonality}
       Provide a detailed breakdown of this single dps.report report for a ${audience}. Highlight key performance metrics specified by the user & notable players & classes/builds. Prefer bullet points.
-      In the header of the response, include the following: 1. markdown link to the original report URL. Format as [Fight #${reportIndex + 1}](URL).  Also give a short desciriptive title for each fight.  This should be the largest heading in the response.
-      2. the number of allied players and enemy players (if available) in this fight, 3. the total kills and downs by allies 4. the total kills and downs by enemies 5. the fight's duration 6. the amount of total damage, strips, and cleanses.
+      In the header of the response, include the following:
+      1. markdown link to the original report URL. Format as [Fight #${reportIndex + 1}](URL).  Also give a short desciriptive title for each fight.  This should be the largest heading in the response.
+      2. the number of allied players and enemy players (if available) in this fight,
+      3. the total kills and downs by allies
+      4. the total kills and downs by enemies
+      5. the fight's duration
+      6. the amount of total damage, strips, and cleanses.
+
       To compute the total kills by allies: use the "Number of times killed target" values from the "Total" row in the Offensive Stats table.
       To compute the total downs by allies: use the "Number of times downed target" value from the "Total" row in the Offensive Stats table.
       To compute the total kills by enemies: use the "Times died" value from the "Total" row in the Defensive Stats table.

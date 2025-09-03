@@ -24,7 +24,7 @@ export type OpenRouterOptions = {
 };
 
 // Retry configuration
-const MAX_RETRIES = 5;
+const MAX_RETRIES = 8;
 const BASE_DELAY_MS = 1000;
 
 // Helper function to determine if an error is retryable
