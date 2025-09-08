@@ -87,7 +87,7 @@ export async function chatComplete(
         {
           model,
           messages,
-          temperature: 0.4, // TODO keep fine tuning this with the system personality
+          temperature: 0.3,
           max_tokens: maxTokens,
           n: 1,
         },

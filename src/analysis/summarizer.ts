@@ -4,6 +4,7 @@ import { generateReportAggregation } from '../utils/dataHelpers';
 import { logger } from '../utils/logger';
 
 /**
+ * @deprecated Use summarizeReportsIteratively instead
  * Summarizes dps.report logs using an LLM via OpenRouter.
  *
  * The function automatically selects the appropriate system prompt based on the data source:
@@ -14,7 +15,6 @@ import { logger } from '../utils/logger';
  * @param options Configuration options including format, audience, and data source
  * @returns Promise resolving to the summary result
  */
-
 export async function summarizeReports(
   reports: ReportScrapeResult[], // TODO we should make sure the local flow is passing the correct data format
   options: SummaryOptions = {}
@@ -130,13 +130,19 @@ export async function summarizeReportsIteratively(
     let formatNote = '';
     if (llmFormat === 'discord') {
       formatNote =
-        ' Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
+        'Use Discord-compatible formatting: **bold** for headers, *italic* for emphasis.';
     }
 
     // TODO include if fight was a victory or defeat, depending on the kill count.
     const systemPrompt = (reportIndex: number) =>
       `${systemPersonality}
       Provide a detailed breakdown of this single dps.report report for a ${audience}. Highlight key performance metrics specified by the user & notable players & classes/builds. Prefer bullet points.
+
+      Use specific data points when highlighting boon statistics. For boon uptimes, highlight which Subgroups performed well vs which ones are lacking. Subgroup 1 is disorganized/roamers so ignore them for the most part.
+      You can ignore Alacrity since this no longer applies to teammates.
+      [IMPORTANT] To compute boon generation, use the values from the "Boon Generation Squad" table, NOT the "Boon Uptime" table.
+      To compute boon uptimes, use the values from the "Boon Uptime" table.
+
       In the header of the response, include the following:
       1. markdown link to the original report URL. Format as [Fight #${reportIndex + 1}](URL).  Also give a short desciriptive title for each fight.  This should be the largest heading in the response.
       2. the number of allied players and enemy players (if available) in this fight,
@@ -165,7 +171,7 @@ export async function summarizeReportsIteratively(
       logger.info(`Requesting report analysis ${reportIdx + 1}/${reports.length}: ${reportUrl}`);
 
       const individualReportData = generateReportAggregation([report]);
-      const userPrompt = `Analyze this fight report. Focus on Damage (including downs and kills), Boon Strips, and Condition Cleanses.\n\n${individualReportData}`;
+      const userPrompt = `Analyze this fight report. Focus on Damage (including downs and kills), Boon Strips, Condition Cleanses, Boon Uptime, and Boon Generation. Highlight the players/classes that performed well.\n\n${individualReportData}`;
 
       const { content } = await chatComplete([
         { role: 'system', content: systemPrompt(reportIdx) },

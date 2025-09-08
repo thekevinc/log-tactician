@@ -8,6 +8,7 @@ export type ReportMeta = {
 export type TabSnapshot = {
   name: string;
   html?: string;
+  description?: string;
 };
 
 export type ReportScrapeResult = {

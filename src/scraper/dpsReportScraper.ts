@@ -51,85 +51,43 @@ async function clickTabByName(page: Page, tabLabel: string, timeoutMs: number): 
 
 async function snapshotCurrentTab(page: Page, name: string): Promise<TabSnapshot> {
   const { html, selectorUsed } = await page.evaluate(tabName => {
-    // Function to find table container by looking for the table element and getting its parent container
-    function findTableContainer(tableId: string): Element | null {
-      const table = document.getElementById(tableId);
-      if (!table) return null;
-
-      // Look for a parent container that likely contains the full table structure
-      let container = table.parentElement;
-      while (container && container !== document.body) {
-        // Check if this container looks like a table container (has table-like children)
-        const hasTable =
-          container.querySelector('table') ||
-          container.querySelector('.table') ||
-          container.querySelector('[class*="table"]');
-        if (hasTable) {
-          return container;
-        }
-        container = container.parentElement;
-      }
-
-      // If no good container found, return the table itself
-      return table;
-    }
-
-    // Define table IDs for each tab
-    const tableIds: Record<string, string> = {
-      'Damage Stats': 'dps-table',
-      'Offensive Stats': 'off-table',
-      'Defensive Stats': 'def-table',
-      'Support Stats': 'sup-table',
+    // Define XPath selectors for each tab
+    const xpathSelectors: Record<string, string> = {
+      'Damage Stats': '//*[@id="dps-table"]',
+      'Offensive Stats': '//*[@id="off-table"]',
+      'Defensive Stats': '//*[@id="def-table"]',
+      'Support Stats': '//*[@id="sup-table"]',
+      'Targets Summary': '//*[@id="content"]/div[2]/div[1]/div[3]/ul[1]',
+      Buffs: '//*[@id="boon-stats-table"]',
     };
 
     let element: Element | null = null;
     let usedSelector = 'fallback';
 
-    // Try to find table container for standard tabs
-    if (tableIds[tabName]) {
-      element = findTableContainer(tableIds[tabName]);
+    // Try XPath selector for the tab
+    if (xpathSelectors[tabName]) {
+      const xpath = xpathSelectors[tabName];
+      const result = document.evaluate(
+        xpath,
+        document,
+        null,
+        XPathResult.FIRST_ORDERED_NODE_TYPE,
+        null
+      );
+      element = result.singleNodeValue as Element;
       if (element) {
-        usedSelector = `table-container(${tableIds[tabName]})`;
+        // For table elements, check if we have complete structure
+        if (element.tagName === 'TABLE') {
+          console.log(`Table ${tabName} found, has tbody:`, !!element.querySelector('tbody'));
+          console.log(`Table ${tabName} innerHTML length:`, element.innerHTML.length);
+        }
+        usedSelector = `xpath-${tabName.toLowerCase().replace(/\s+/g, '-')}`;
       }
     }
 
-    // Special handling for Targets Summary
-    if (!element && tabName === 'Targets Summary') {
-      // Try multiple approaches for Targets Summary
-      const selectors = [
-        '#content > div:nth-child(2) > div:nth-child(1) > div:nth-child(3)',
-        '.targets-summary',
-        '[class*="targets"]',
-      ];
-
-      for (const selector of selectors) {
-        element = document.querySelector(selector);
-        if (element) {
-          usedSelector = selector;
-          break;
-        }
-      }
-
-      // Try XPath as last resort
-      if (!element) {
-        const xpath = '//*[@id="content"]/div[2]/div[1]/div[3]/ul[1]';
-        const result = document.evaluate(
-          xpath,
-          document,
-          null,
-          XPathResult.FIRST_ORDERED_NODE_TYPE,
-          null
-        );
-        element = result.singleNodeValue as Element;
-        if (element) {
-          usedSelector = 'xpath-targets-summary';
-        }
-      }
-    }
-
-    // Fallback to main content if specific element not found
+    // Fallback to main content if XPath not found
     if (!element) {
-      logger.error(`Could not find element for ${tabName}, snapshotting full page`);
+      console.log(`Could not find element for ${tabName} using XPath, snapshotting full page`);
       element = document.querySelector('main') || document.body;
       usedSelector = 'main-fallback';
     }
@@ -137,7 +95,7 @@ async function snapshotCurrentTab(page: Page, name: string): Promise<TabSnapshot
     const htmlElement = element as HTMLElement;
 
     return {
-      html: htmlElement?.innerHTML || '',
+      html: htmlElement?.outerHTML || '',
       selectorUsed: usedSelector,
     };
   }, name);
@@ -193,17 +151,48 @@ export async function scrapeReport(
       'Offensive Stats', // HTML table for the snapshot has ID off-table
       'Defensive Stats', // HTML table for the snapshot has ID def-table
       'Support Stats', // HTML table for the snapshot has ID sup-table
+      'Buffs', // Main buffs tab - contains sub-tabs for different buff types
       'Targets Summary', // HTML table for the snapshot has Xpath //*[@id="content"]/div[2]/div[1]/div[3]/ul[1]
     ];
 
     const snapshots: TabSnapshot[] = [];
 
+    // Configuration for Buffs sub-tabs
+    const buffsSubTabs = [
+      {
+        subTabName: 'Uptime',
+        dataName: 'Boon Uptime',
+        description: 'Boon uptime statistics on this individual player.',
+      },
+      {
+        subTabName: 'Generation Squad',
+        dataName: 'Boon Generation Squad',
+        description:
+          'Average boon contribution by this player to the entire squad, excluding self.',
+      },
+    ];
+
     for (const name of tabsToTry) {
       // TODO use HTML identifiers
       await clickTabByName(page, name, timeoutMs);
-      const snap = await snapshotCurrentTab(page, name);
-      snapshots.push(snap);
+
+      // Special handling for Buffs tab - capture multiple sub-tabs
+      if (name === 'Buffs') {
+        for (const buffsSubTab of buffsSubTabs) {
+          await clickTabByName(page, buffsSubTab.subTabName, timeoutMs);
+          const snap = await snapshotCurrentTab(page, 'Buffs');
+          snapshots.push({
+            ...snap,
+            name: buffsSubTab.dataName,
+            description: buffsSubTab.description,
+          });
+        }
+      } else {
+        const snap = await snapshotCurrentTab(page, name);
+        snapshots.push(snap);
+      }
     }
+
     logger.info(`Finished scraping report ${url}`);
     logger.debug(JSON.stringify(snapshots));
     return { meta, tabs: snapshots };
